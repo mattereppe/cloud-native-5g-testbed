@@ -2,7 +2,7 @@
 
 This example shows how to embed monitoring agents in the 5G service and control them remotely while the service is running. An operator can start collecting traffic flows at the User Plane Function (UPF) and access logs at the HTTP server, then stop either monitor independently without interrupting the service.
 
-Remote control makes use of OpenC2, a standard language for issuing commands to cybersecurity tools. We used our refenrence implementation [otupy](https://otupy.readthedocs.io/en/stable/), which includes the definition of actuator profiles for both network and file monitoring.
+Remote control makes use of OpenC2, a standard language for issuing commands to cybersecurity tools. We used our reference implementation [otupy](https://otupy.readthedocs.io/en/stable/), which includes the definition of actuator profiles for both network and file monitoring.
 
 The 5G templates were enriched with the [Connector](https://otupy.readthedocs.io/en/stable/_autosummary/otupy.apps.connector.html), which is included in the UPF or HTTP deployment manifests. The Connector routes the command to the local actuator, which controls the monitoring agent. Additionally, we show how the remote controller (the **Producer**) send  commands to such Connectors. For specific configuration and deployment of the 5G testbed, see the [main branch README](https://github.com/mattereppe/cloud-native-5g-testbed/blob/main/README.md).
 
