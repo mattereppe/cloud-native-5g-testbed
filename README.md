@@ -1,66 +1,57 @@
-# A Cloud-Native 5G Testbed (cn5gt) for investigating cyber-threats
+# 5G testbed with otupy Connectors
 
-This projects provides a Kubernetes application for quick and easy setup of cloud-native 5G testbeds. The current target is mostly represented by network attacks, but the general structure can be easily extended to cope with other use cases.
+This example shows how to embed monitoring agents in the 5G service and control them remotely while the service is running. An operator can start collecting traffic flows at the User Plane Function (UPF) and access logs at the HTTP server, then stop either monitor independently without interrupting the service.
 
+Remote control makes use of OpenC2, a standard language for issuing commands to cybersecurity tools. We used our refenrence implementation [otupy](https://otupy.readthedocs.io/en/stable/), which includes the definition of actuator profiles for both network and file monitoring.
 
-# Quick start
+The 5G templates were enriched with the [Connector](https://otupy.readthedocs.io/en/stable/_autosummary/otupy.apps.connector.html), which is included in the UPF or HTTP deployment manifests. The Connector routes the command to the local actuator, which controls the monitoring agent. Additionally, we show how the remote controller (the **Producer**) send  commands to such Connectors. For specific configuration and deployment of the 5G testbed, see the [main branch README](https://github.com/mattereppe/cloud-native-5g-testbed/blob/main/README.md).
 
-This is a quick how for those who already know the application purpose and structure (see [below](https://github.com/mattereppe/cloud-native-5g-testbed#overview-of-the-application)). Also disable anti-spoofing filters if the cluster is hosted in the cloud, as described for [OpenStack](https://github.com/mattereppe/cloud-native-5g-testbed/blob/main/docs/kubernetes-setup.md#openstack-configuration).
+## Integrated actuators
 
-- Clone the repository and enter it.
-```
-git clone https://github.com/mattereppe/cloud-native-5g-testbed.git
-```
+| Testbed function | Actuator | What it monitors | Example Connector endpoint |
+| --- | --- | --- | --- |
+| UPF in the 5G core | [NFM – NetFlow Monitor](https://otupy.readthedocs.io/en/stable/profiles/nfm/index.html) | Traffic flows on a selected UPF interface | `testbed.example.org:30180` |
+| HTTP server | [FCLM – File Collection Log Monitoring](https://otupy.readthedocs.io/en/stable/profiles/fclm/index.html) | HTTP access log entries | `testbed.example.org:30280` |
 
-- Edit the main configuration and change the values according to your environment:
-```
-vim config/cn5t.env
-```
-- Build the configuration and deploy it:
-```
-make run
-```
-- Once done, you can remove the application with:
-```
-make delete
-```
-- If you want to clean the automatically-generatd manifest files:
-```
-make clean
+These examples assume that each Connector is exposed through a Kubernetes [NodePort Service](https://kubernetes.io/docs/concepts/services-networking/service/#type-nodeport). Replace `testbed.example.org` with the DNS name or IP address of a cluster node reachable from the Producer. Replace `30180` and `30280` with the respective Services’ `nodePort` values.
+
+## Start and stop monitoring
+
+Once the Connectors are running, you can control both monitors without access to the Kubernetes API. Use the [NFM Producer](https://github.com/mattereppe/otupy/blob/main/examples/nfm_producer.py) and [FCLM Producer](https://github.com/mattereppe/otupy/blob/main/examples/fclm_producer.py) from the `main` branch of [otupy](https://github.com/mattereppe/otupy). Run the commands below from the **otupy repository root** with otupy installed.
+
+```bash
+python3 examples/nfm_producer.py --help
+python3 examples/fclm_producer.py --help
 ```
 
-# Overview of the application
+To export monitoring data to an external [Logstash](https://www.elastic.co/logstash) instance, edit the `Collector` settings in each Producer script before starting the monitors. Replace `127.0.0.1` with the Logstash address reachable from the monitors and set each port to the corresponding Logstash input (NetFlow for `fprobe`, HTTP access logs for Filebeat). Keep `--server` and `--port` pointed at the Connector that receives the OpenC2 commands.
 
-The Cloud-Native 5G Testbed application is a template to build different use cases based on 5G networking. The template includes a 5G Core (5GC), one Radio Access Network (RAN), one Internet server and many mobile users, as shown in the Picture below.
+Start the monitors independently. The UPF example assumes the `fprobe` actuator and interface `eth0`. Use the probe deployed on your UPF and the interface carrying the traffic of interest.
 
-<picture>
-  <img alt="Generic structure of the cn5gt application. " src="docs/images/cn5gt.png">
-</picture>
+```bash
+# UPF traffic flows
+python3 examples/nfm_producer.py --server testbed.example.org --port 30180 --probe fprobe --iface eth0 --start
 
-Mobile clients combine 5G User Equipment (UE) with client software for the Internet server. This also includes malicious software to perform attacks against the same server. By selecting different services and malware it is possible to build a number of use-cases. The current release provides a simple HTTP use-case with goldeneye attack.
+# HTTP access logs
+python3 examples/fclm_producer.py --server testbed.example.org --port 30280 --start
+```
 
+Each successful start prints `Started process:` followed by a monitor ID. Save both IDs. To stop a monitor, use the same Connector and probe, replacing the corresponding placeholder with its ID.
 
-# Full documentation
+```bash
+python3 examples/nfm_producer.py --server testbed.example.org --port 30180 --probe fprobe --stop "NFM_ID"
+python3 examples/fclm_producer.py --server testbed.example.org --port 30280 --stop "FCLM_ID"
+```
 
-Instructions to setup a Kubernetes cluster suitable for this application can be found [here](docs/kubernetes-setup.md).
+Stopping a monitor leaves the Connector running.
 
-A more detailed overview of the setup process and configuration options available can be found [here](docs/install.md).
+## Customise the monitoring configuration
 
-Bugs, limitations, and troubleshooting are available [here](docs/bugs.md).
+The example Producers use a basic configuration. They expose a few options on the command line and set the remaining parameters in the Python code that builds the OpenC2 `start` command. To adapt the examples, edit that command in the relevant script.
 
+For the full set of configuration options, see the profile definitions. Section 2 of each profile lists the targets and arguments available for each action.
 
-# License
+- [NFM profile](https://otupy.readthedocs.io/en/stable/profiles/nfm/index.html) — See [Command Components](https://otupy.readthedocs.io/en/stable/profiles/nfm/2__command_components.html) to select interfaces, choose which flow fields to collect and configure the exporter.
+- [FCLM profile](https://otupy.readthedocs.io/en/stable/profiles/fclm/index.html) — See [Command Components](https://otupy.readthedocs.io/en/stable/profiles/fclm/2__command_components.html) to select a log file, control how it is read and choose which fields to export.
 
-All templates, scripts, source code and related files including the documentation are  made available under the terms of the GNU Affero General Public License (GNU AGPL v3.0), unless otherwise stated at the beginning of each file.
-
-Running the testbed entails the usage of Docker images. As with all Docker images, these contain other software which may be under different licenses. The list of third parties' software is available in the [repo-info](repo-info/) directory of this project.
-As for any pre-built image usage, it is the image user's responsibility to ensure that any use of this image complies with any relevant licenses for all software contained within.
-
-You can freely use templates and software available from this repos. However, if you use it for your scientific papers, please reference the following paper:
-
-<i>M. Repetto. Service Templates to Emulate Network Attacks in Cloud-Native 5G Infrastructures. 5th International Workshop on Cyber-Security Threats, Trust and Privacy Management in Software-defined and Virtualized Infrastructures (SecSoft), June 23rd, 2023, Madrid, Spain.</i>
-
-# Acknowledgement
-
-This work was partially supported by project SERICS (PE00000014) under the NRRP MUR program funded by the EU–NGEU.
-
+To write your own Producer, see Section 6 of the [NFM](https://otupy.readthedocs.io/en/stable/profiles/nfm/6__examples.html) and [FCLM](https://otupy.readthedocs.io/en/stable/profiles/fclm/6__examples.html) profiles.
